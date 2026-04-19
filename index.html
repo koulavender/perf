@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
+<title>海賊船の城主 2</title>
+
+<style>
+html,body{
+    margin:0;
+    overflow:hidden;
+    width:100%;
+    height:100%;
+    background:#000;
+    touch-action:none;
+    font-family:sans-serif;
+}
+canvas{display:block}
+
+#start,#win{
+    position:absolute;
+    inset:0;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+    color:white;
+    background:rgba(0,0,0,.88);
+    z-index:100;
+    text-align:center;
+}
+#win{display:none;}
+
+h1{
+    font-size:46px;
+    margin:0 0 10px;
+}
+
+button{
+    border:none;
+    border-radius:14px;
+    padding:14px 24px;
+    font-size:20px;
+}
+
+#ui{
+    position:absolute;
+    top:10px;
+    left:10px;
+    color:white;
+    background:rgba(0,0,0,.45);
+    padding:10px;
+    border-radius:12px;
+    z-index:20;
+    min-width:190px;
+}
+
+#crosshair{
+    position:absolute;
+    left:50%;
+    top:50%;
+    transform:translate(-50%,-50%);
+    width:24px;
+    height:24px;
+    z-index:10;
+    pointer-events:none;
+}
+#crosshair:before,#crosshair:after{
+    content:"";
+    position:absolute;
+    background:#fff;
+}
+#crosshair:before{
+    width:2px;height:24px;left:11px;
+}
+#crosshair:after{
+    width:24px;height:2px;top:11px;
+}
+
+#joy{
+    position:absolute;
+    left:20px;
+    bottom:20px;
+    width:120px;
+    height:120px;
+    border-radius:50%;
+    background:rgba(255,255,255,.15);
+    z-index:20;
+}
+#stick{
+    position:absolute;
+    left:40px;
+    top:40px;
+    width:40px;
+    height:40px;
+    border-radius:50%;
+    background:rgba(255,255,255,.75);
+}
+
+.action{
+    position:absolute;
+    right:20px;
+    width:80px;
+    height:80px;
+    border-radius:50%;
+    color:white;
+    z-index:20;
+}
+#shoot{bottom:20px;background:#b71c1c;}
+#aim{bottom:115px;background:#1565c0;}
+</style>
+</head>
+<body>
+
+<div id="start">
+    <h1>海賊船の城主</h1>
+    <p>敵船に乗り込み、旗を持つボス海賊を倒せ。</p>
+    <button id="startBtn">START</button>
+</div>
+
+<div id="win">
+    <h1>CONGRATULATION!</h1>
+    <p>敵船を制圧した！次の船へ進む！</p>
+    <button id="nextBtn">NEXT STAGE</button>
+</div>
+
+<div id="ui">
+    HP: <span id="hp">10</span><br>
+    撃破: <span id="kills">0</span>/10<br>
+    ステージ: <span id="stage">1</span><br>
+    弾: <span id="ammo">80</span><br>
+    <span id="msg">敵船へ乗り込め！</span>
+</div>
+
+<div id="crosshair"></div>
+
+<div id="joy"><div id="stick"></div></div>
+
+<button class="action" id="shoot">撃つ</button>
+<button class="action" id="aim">狙う</button>
+
+<script type="module">
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.161/build/three.module.js";
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x08131f,40,150);
+
+const camera = new THREE.PerspectiveCamera(75,innerWidth/innerHeight,0.1,1000);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0x88bbff,0x111111,1));
+
+const moon = new THREE.DirectionalLight(0xbbe0ff,1.5);
+moon.position.set(20,40,10);
+scene.add(moon);
+
+const sea = new THREE.Mesh(
+    new THREE.PlaneGeometry(800,800),
+    new THREE.MeshStandardMaterial({color:0x0c4670})
+);
+sea.rotation.x = -Math.PI/2;
+scene.add(sea);
+
+const ship = new THREE.Group();
+scene.add(ship);
+
+function makeShip(){
+    ship.clear();
+
+    const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(50,1,110),
+        new THREE.MeshStandardMaterial({color:0x6b4123})
+    );
+    deck.position.y = 1;
+    ship.add(deck);
+
+    // 壁
+    [-24,24].forEach(x=>{
+        const wall = new THREE.Mesh(
+            new THREE.BoxGeometry(2,5,110),
+            new THREE.MeshStandardMaterial({color:0x4a2b14})
+        );
+        wall.position.set(x,3,0);
+        ship.add(wall);
+    });
+
+    // 舵
+    const wheel = new THREE.Mesh(
+        new THREE.TorusGeometry(2,.25,8,20),
+        new THREE.MeshStandardMaterial({color:0x7a4a26})
+    );
+    wheel.position.set(0,4,45);
+    wheel.rotation.y = Math.PI/2;
+    ship.add(wheel);
+
+    // ベッド
+    const bed = new THREE.Mesh(
+        new THREE.BoxGeometry(6,1,3),
+        new THREE.MeshStandardMaterial({color:0x5b2c16})
+    );
+    bed.position.set(-14,1.8,35);
+    ship.add(bed);
+
+    const pillow = new THREE.Mesh(
+        new THREE.BoxGeometry(1.5,.5,1),
+        new THREE.MeshStandardMaterial({color:0xffffff})
+    );
+    pillow.position.set(-16,2.3,35);
+    ship.add(pillow);
+
+    // キッチン
+    const kitchen = new THREE.Mesh(
+        new THREE.BoxGeometry(8,3,3),
+        new THREE.MeshStandardMaterial({color:0x444444})
+    );
+    kitchen.position.set(15,2.5,30);
+    ship.add(kitchen);
+
+    // ハシゴ
+    for(let i=0;i<6;i++){
+        const step = new THREE.Mesh(
+            new THREE.BoxGeometry(2,.2,.4),
+            new THREE.MeshStandardMaterial({color:0x8b5a2b})
+        );
+        step.position.set(-20,1.5+i*1.1,-15);
+        ship.add(step);
+    }
+
+    // マスト
+    const mast = new THREE.Mesh(
+        new THREE.CylinderGeometry(.8,.8,22),
+        new THREE.MeshStandardMaterial({color:0x5a3518})
+    );
+    mast.position.set(0,12,0);
+    ship.add(mast);
+
+    // 帆
+    const sail = new THREE.Mesh(
+        new THREE.PlaneGeometry(15,12),
+        new THREE.MeshStandardMaterial({color:0xf5eed8,side:THREE.DoubleSide})
+    );
+    sail.position.set(0,13,0);
+    ship.add(sail);
+
+    // 箱や樽
+    for(let i=0;i<10;i++){
+        const box = new THREE.Mesh(
+            new THREE.BoxGeometry(3,3,3),
+            new THREE.MeshStandardMaterial({color:0x8b5a2b})
+        );
+        box.position.set(Math.random()*30-15,2.5,Math.random()*80-40);
+        ship.add(box);
+    }
+}
+makeShip();
+
+const player = new THREE.Object3D();
+player.position.set(0,3,45);
+scene.add(player);
+player.add(camera);
+
+let yaw = 0;
+let moveX = 0;
+let moveY = 0;
+let aiming = false;
+let hp = 10;
+let ammo = 80;
+let kills = 0;
+let stage = 1;
+let bossSpawned = false;
+let playing = false;
+
+const hpEl = document.getElementById("hp");
+const killsEl = document.getElementById("kills");
+const stageEl = document.getElementById("stage");
+const ammoEl = document.getElementById("ammo");
+const msg = document.getElementById("msg");
+
+const laserMat = new THREE.LineBasicMaterial({color:0xff0000});
+let laser;
+
+const enemies = [];
+
+function makePirate(x,z,boss=false){
+    const p = new THREE.Group();
+
+    const body = new THREE.Mesh(
+        new THREE.BoxGeometry(1.2,2,1),
+        new THREE.MeshStandardMaterial({color:boss?0x8b0000:0x224466})
+    );
+    body.position.y = 2;
+    p.add(body);
+
+    const head = new THREE.Mesh(
+        new THREE.SphereGeometry(.45),
+        new THREE.MeshStandardMaterial({color:0xf1c27d})
+    );
+    head.position.y = 3.3;
+    p.add(head);
+
+    // 顔
+    const eye1 = new THREE.Mesh(
+        new THREE.SphereGeometry(.05),
+        new THREE.MeshBasicMaterial({color:0x000000})
+    );
+    eye1.position.set(-.12,3.35,.38);
+    p.add(eye1);
+
+    const eye2 = eye1.clone();
+    eye2.position.x = .12;
+    p.add(eye2);
+
+    const mouth = new THREE.Mesh(
+        new THREE.BoxGeometry(.15,.03,.02),
+        new THREE.MeshBasicMaterial({color:0x000000})
+    );
+    mouth.position.set(0,3.15,.4);
+    p.add(mouth);
+
+    const hat = new THREE.Mesh(
+        new THREE.CylinderGeometry(.8,1,.3,12),
+        new THREE.MeshStandardMaterial({color:0x111111})
+    );
+    hat.position.y = 3.8;
+    p.add(hat);
+
+    if(boss){
+        const flagPole = new THREE.Mesh(
+            new THREE.CylinderGeometry(.05,.05,3),
+            new THREE.MeshStandardMaterial({color:0x333})
+        );
+        flagPole.position.set(-1,3,0);
+        p.add(flagPole);
+
+        const flag = new THREE.Mesh(
+            new THREE.PlaneGeometry(1.5,1),
+            new THREE.MeshStandardMaterial({color:0xdd0000,side:THREE.DoubleSide})
+        );
+        flag.position.set(-.2,3.5,0);
+        p.add(flag);
+    }
+
+    p.position.set(x,1,z);
+    p.userData = {
+        hp: boss ? 10 : 5,
+        boss: boss,
+        speed: boss ? 0.05 : 0.035
+    };
+
+    scene.add(p);
+    enemies.push(p);
+}
+
+function spawnStage(){
+    enemies.forEach(e=>scene.remove(e));
+    enemies.length = 0;
+    bossSpawned = false;
+    kills = 0;
+
+    for(let i=0;i<9;i++){
+        makePirate(
+            Math.random()*36-18,
+            Math.random()*-70+10
+        );
+    }
+
+    player.position.set(0,3,45);
+    ammo = 80;
+    hp = 10;
+}
+
+spawnStage();
+
+document.getElementById("startBtn").onclick = ()=>{
+    document.getElementById("start").style.display = "none";
+    playing = true;
+};
+
+document.getElementById("nextBtn").onclick = ()=>{
+    document.getElementById("win").style.display = "none";
+    stage++;
+    stageEl.textContent = stage;
+    spawnStage();
+    playing = true;
+};
+
+// joystick
+const joy = document.getElementById("joy");
+const stick = document.getElementById("stick");
+
+joy.addEventListener("touchmove",e=>{
+    const t = e.touches[0];
+    const r = joy.getBoundingClientRect();
+
+    let x = t.clientX-r.left-60;
+    let y = t.clientY-r.top-60;
+
+    const d = Math.hypot(x,y);
+    if(d>35){
+        x = x/d*35;
+        y = y/d*35;
+    }
+
+    moveX = x/35;
+    moveY = y/35;
+
+    stick.style.left = (40+x)+"px";
+    stick.style.top = (40+y)+"px";
+});
+
+joy.addEventListener("touchend",()=>{
+    moveX = 0;
+    moveY = 0;
+    stick.style.left = "40px";
+    stick.style.top = "40px";
+});
+
+let lastX = null;
+document.body.addEventListener("touchmove",e=>{
+    const t = e.touches[0];
+    if(t.clientX > innerWidth/2){
+        if(lastX!==null) yaw -= (t.clientX-lastX)*0.01;
+        lastX = t.clientX;
+    }
+});
+document.body.addEventListener("touchend",()=>lastX=null);
+
+document.getElementById("aim").ontouchstart = ()=>{
+    aiming = true;
+    camera.fov = 40;
+    camera.updateProjectionMatrix();
+};
+
+document.getElementById("aim").ontouchend = ()=>{
+    aiming = false;
+    camera.fov = 75;
+    camera.updateProjectionMatrix();
+    if(laser){
+        scene.remove(laser);
+        laser = null;
+    }
+};
+
+document.getElementById("shoot").onclick = ()=>{
+    if(!playing || ammo<=0) return;
+    ammo--;
+
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+
+    const points = [
+        player.position.clone(),
+        player.position.clone().add(dir.clone().multiplyScalar(40))
+    ];
+
+    if(laser) scene.remove(laser);
+    laser = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(points),
+        laserMat
+    );
+    scene.add(laser);
+
+    enemies.slice().forEach(enemy=>{
+        const to = enemy.position.clone().sub(player.position).normalize();
+        if(dir.dot(to) > 0.98 && player.position.distanceTo(enemy.position)<40){
+            enemy.userData.hp--;
+
+            if(enemy.userData.hp <= 0){
+                scene.remove(enemy);
+                enemies.splice(enemies.indexOf(enemy),1);
+                kills++;
+
+                if(kills === 8 && !bossSpawned){
+                    bossSpawned = true;
+                    makePirate(0,-35,true);
+                    makePirate(-8,-28,false);
+                    makePirate(8,-28,false);
+                    msg.textContent = "ボス海賊が現れた！";
+                }
+
+                if(kills >= 10){
+                    playing = false;
+                    document.getElementById("win").style.display = "flex";
+                }
+            }
+        }
+    });
+};
+
+function updateUI(){
+    hpEl.textContent = Math.floor(hp);
+    killsEl.textContent = kills;
+    ammoEl.textContent = ammo;
+}
+
+function animate(){
+    requestAnimationFrame(animate);
+
+    sea.rotation.z = Math.sin(Date.now()*0.0003)*0.02;
+    ship.rotation.z = Math.sin(Date.now()*0.001)*0.01;
+
+    if(playing){
+        const forward = new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+        const right = new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+
+        // 前進しやすく
+        player.position.add(forward.clone().multiplyScalar(-moveY*0.35));
+        player.position.add(right.clone().multiplyScalar(moveX*0.25));
+
+        player.position.x = Math.max(-22,Math.min(22,player.position.x));
+        player.position.z = Math.max(-48,Math.min(48,player.position.z));
+
+        player.rotation.y = yaw;
+
+        enemies.forEach(enemy=>{
+            const dir = player.position.clone().sub(enemy.position).normalize();
+            enemy.position.add(dir.multiplyScalar(enemy.userData.speed + stage*0.005));
+            enemy.lookAt(player.position.x,enemy.position.y,player.position.z);
+
+            if(enemy.position.distanceTo(player.position) < 2){
+                hp -= enemy.userData.boss ? 0.05 : 0.02;
+
+                if(hp <= 0){
+                    location.reload();
+                }
+            }
+        });
+
+        camera.position.set(0,aiming?2.4:3,aiming?0:1);
+    }
+
+    updateUI();
+    renderer.render(scene,camera);
+}
+animate();
+
+window.addEventListener("resize",()=>{
+    camera.aspect = innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
